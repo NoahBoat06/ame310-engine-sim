@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; background: #0d0e10; color: #e9ebee; font-family: 'Share Tech Mono', ui-monospace, monospace; }
+  .bar { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid #2b2f36; border-bottom: 0; background: #111316; flex-wrap: wrap; }
+  .btn { font-family: 'Chakra Petch', sans-serif; font-weight: 700; letter-spacing: .15em; font-size: 12px; background: #16191d; color: #e9ebee; border: 1px solid #3a3f48; padding: 6px 12px; cursor: pointer; }
+  .btn.on { background: #ff9f1c; color: #111; border-color: #ff9f1c; }
+  .lbl { font-family: 'Chakra Petch', sans-serif; font-weight: 700; letter-spacing: .18em; font-size: 12px; text-transform: uppercase; }
+  input[type=range] { width: 220px; accent-color: #ff9f1c; }
+  canvas { display: block; width: 100%; border: 1px solid #2b2f36; background: #0f1113; }
+  .dim { color: #7d848f; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <button class="btn on" id="play">❚❚ PAUSE</button>
+  <span class="lbl">Crank angle</span><input type="range" id="theta" min="-360" max="359" step="1" value="-360">
+  <span id="thLbl" class="dim"></span>
+  <span class="dim" style="margin-left:auto" id="info"></span>
+</div>
+<canvas id="cv"></canvas>
+<script>
+/*__ENGINE_ART__*/
+</script>
+<script>
+const D = __DATA__;
+const $ = id => document.getElementById(id);
+const cv = $('cv');
+cv.style.height = (D.height || 520) + 'px';
+let playing = true, phase = -360, last = null;
+const speed = D.deg_per_s || 160;
+$('play').onclick = () => { playing = !playing; $('play').textContent = playing ? '❚❚ PAUSE' : '▶ PLAY'; $('play').classList.toggle('on', playing); };
+$('theta').oninput = e => { phase = +e.target.value; playing = false; $('play').textContent = '▶ PLAY'; $('play').classList.remove('on'); };
+
+function fit() {
+  const dpr = window.devicePixelRatio || 1, r = cv.getBoundingClientRect();
+  const w = Math.max(10, Math.round(r.width)), h = Math.max(10, Math.round(r.height));
+  if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+  const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); return [ctx, w, h];
+}
+function wrap(th) { let t = (th + 360) % 720; if (t < 0) t += 720; return t - 360; }
+function xSlider(th, a, L) { const t = th * Math.PI / 180; return L + a - (a * Math.cos(t) + Math.sqrt(L * L - (a * Math.sin(t)) ** 2)); }
+function strokeOf(th) { if (th < -180) return 'INTAKE'; if (th < 0) return 'COMPRESSION'; if (th < 180) return 'POWER'; return 'EXHAUST'; }
+function sampleArr(arr, th) { // arrays on a 1-degree grid from -360
+  if (!arr) return 0; const f = Math.min(Math.max(th + 360, 0), arr.length - 1), i = Math.floor(f), j = Math.min(i + 1, arr.length - 1), w = f - i;
+  return arr[i] * (1 - w) + arr[j] * w;
+}
+function text(ctx, t, x, y, o = {}) {
+  ctx.font = `${o.bold ? 'bold ' : ''}${o.size || 12}px ${o.font || '"Share Tech Mono", monospace'}`;
+  ctx.fillStyle = o.color || '#e9ebee'; ctx.textAlign = o.align || 'left'; ctx.fillText(t, x, y);
+}
+function arrowLine(ctx, x0, y0, x1, y1, col, both = true) {
+  ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.3;
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  const head = (xa, ya, xb, yb) => { const a = Math.atan2(yb - ya, xb - xa); ctx.beginPath(); ctx.moveTo(xb, yb);
+    ctx.lineTo(xb - 7 * Math.cos(a - 0.4), yb - 7 * Math.sin(a - 0.4)); ctx.lineTo(xb - 7 * Math.cos(a + 0.4), yb - 7 * Math.sin(a + 0.4)); ctx.closePath(); ctx.fill(); };
+  head(x0, y0, x1, y1); if (both) head(x1, y1, x0, y0);
+}
+function state(E, th, extra = {}) {
+  const x = E.x ? sampleArr(E.x, th) : xSlider(th, E.S / 2, E.L);
+  const T = E.T ? sampleArr(E.T, th) : (th < -180 ? 320 : th < 0 ? 320 + 380 * (th + 180) / 180 : th < 120 ? 2300 - 9 * th : 1100);
+  const xb = E.xb ? sampleArr(E.xb, th) : (th > -15 && th < 50 ? (th + 15) / 65 : 0);
+  return Object.assign({ th, x, T, xb, stroke: strokeOf(th), lod: true, flow: true,
+    spark: th >= E.spark && th < E.spark + 8, bank: 0 }, extra);
+}
+
+// ------------------------------------------------------------------ modes
+function drawAnatomy(ctx, w, h, th) {
+  const E = D.engine, P = EngineArt.dims(E.B, E.S, E.L, E.hc);
+  const s = Math.min((h - 30) / (P.up + P.down), (w * 0.52) / (2 * P.halfW));
+  const ox = w * 0.36, oy = 15 + P.up * s;
+  const st = state(E, th);
+  EngineArt.drawSingle(ctx, s, P, st, ox, oy);
+  // dimension lines
+  const X = mm => ox + mm * s, Y = mm => oy + mm * s;
+  const yTDC = P.yDeck, yBDC = P.yDeck + E.S, xr = P.B / 2 + P.wallT + 0.3 * P.B;
+  ctx.setLineDash([4, 4]); ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 1;
+  [[yTDC, 'TDC'], [yBDC, 'BDC']].forEach(([y, l]) => { ctx.beginPath(); ctx.moveTo(X(-P.B / 2 - P.wallT - 0.2 * P.B), Y(y)); ctx.lineTo(X(xr + 0.15 * P.B), Y(y)); ctx.stroke();
+    text(ctx, l, X(-P.B / 2 - P.wallT - 0.22 * P.B), Y(y) + 4, { color: '#ffd23f', align: 'right', bold: true }); });
+  ctx.setLineDash([]);
+  arrowLine(ctx, X(xr), Y(yTDC), X(xr), Y(yBDC), '#ffd23f');
+  text(ctx, `S = ${E.S.toFixed(1)} mm`, X(xr) + 6, Y((yTDC + yBDC) / 2), { color: '#ffd23f' });
+  // bore
+  const yb = P.yDeck + E.S * 0.35;
+  arrowLine(ctx, X(-P.B / 2), Y(yb), X(P.B / 2), Y(yb), '#5cc8e8');
+  text(ctx, `B = ${E.B.toFixed(1)} mm`, X(0), Y(yb) - 6, { color: '#5cc8e8', align: 'center', bold: true });
+  // clearance volume
+  arrowLine(ctx, X(xr), Y(P.yRoofPeak), X(xr), Y(yTDC), '#f39bbd');
+  text(ctx, `Vc = ${E.Vc_cc.toFixed(1)} cm³`, X(xr) + 6, Y((P.yRoofPeak + yTDC) / 2) + 4, { color: '#f39bbd' });
+  // rod length and crank radius
+  const thr = th * Math.PI / 180, pinY = P.yDeck + st.x + P.pinOff, cpx = P.a * Math.sin(thr), cpy = -P.a * Math.cos(thr);
+  ctx.strokeStyle = '#6be08b'; ctx.lineWidth = 2; ctx.setLineDash([6, 3]);
+  ctx.beginPath(); ctx.moveTo(X(0), Y(pinY)); ctx.lineTo(X(cpx), Y(cpy)); ctx.stroke();
+  ctx.strokeStyle = '#ff9f1c'; ctx.beginPath(); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(cpx), Y(cpy)); ctx.stroke(); ctx.setLineDash([]);
+  text(ctx, `l = ${E.L.toFixed(0)} mm`, X(cpx / 2) + 10, Y((pinY + cpy) / 2), { color: '#6be08b', bold: true });
+  text(ctx, `a = S/2`, X(cpx / 2) + 8, Y(cpy / 2) + 16, { color: '#ff9f1c', bold: true });
+  // crank angle arc
+  ctx.strokeStyle = '#ff9f1c'; ctx.beginPath(); ctx.arc(X(0), Y(0), 0.45 * P.a * s, -Math.PI / 2, -Math.PI / 2 + ((thr % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)); ctx.stroke();
+  text(ctx, `θ`, X(0) + 4, Y(-0.55 * P.a), { color: '#ff9f1c', bold: true, size: 14 });
+  // callouts
+  const calls = [
+    ['Spark plug', 0, P.yCoverTop + 0.1 * P.B], ['Camshaft (intake)', -0.33 * P.B, P.yCoverTop + 0.2 * P.B],
+    ['Valve spring', -0.31 * P.B, P.yHeadTop + 0.2 * P.B], ['Intake port', -P.B / 2 - P.wallT, P.yRoofPeak - 0.1 * P.B],
+    ['Exhaust valve', 0.28 * P.B, P.yRoofPeak + 0.05 * P.B], ['Combustion chamber', 0.05 * P.B, P.yDeck - 0.3 * P.roofSide],
+    ['Head gasket', P.B / 2 + P.wallT, P.yDeck], ['Water jacket', P.B / 2 + 0.4 * P.wallT, P.yDeck + 0.3 * P.B],
+    ['Piston + rings', P.B / 2 - 0.05 * P.B, P.yDeck + st.x + 0.12 * P.B], ['Wrist pin', 0.05 * P.B, pinY],
+    ['Connecting rod', (cpx * 0.5), (pinY + cpy) * 0.5 + 0.2 * P.B], ['Crankshaft + counterweight', P.crankR * 0.7, P.crankR * 0.5],
+    ['Oil pan', P.crankR, P.down - 0.2 * P.B],
+  ];
+  const xLab = w * 0.7;
+  calls.forEach(([name, mx, my], i) => {
+    const ly = 22 + i * ((h - 40) / calls.length);
+    ctx.strokeStyle = 'rgba(233,235,238,0.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X(mx), Y(my)); ctx.lineTo(xLab - 6, ly - 4); ctx.stroke();
+    ctx.fillStyle = '#e9ebee'; ctx.beginPath(); ctx.arc(X(mx), Y(my), 2.5, 0, 6.3); ctx.fill();
+    text(ctx, name, xLab, ly, { bold: true, font: '"Chakra Petch", sans-serif', size: 13 });
+  });
+  const V = E.Vc_cc + Math.PI / 4 * (E.B / 10) ** 2 * (st.x / 10);
+  $('info').textContent = `${strokeOf(th)} · x = ${st.x.toFixed(1)} mm · V(θ) = ${V.toFixed(1)} cm³ · r = (Vd+Vc)/Vc = ${E.cr.toFixed(2)}`;
+}
+
+function drawVCR(ctx, w, h, th) {
+  const Es = D.engines, n = Es.length;
+  const Ps = Es.map(E => EngineArt.dims(E.B, E.S, E.L, E.hc));
+  // VCR: the head stays put and the crank train moves, so the piston's TDC rises.
+  // Align the roof peaks: oy = Y0 - yRoofPeak * s
+  const above = Ps[0].yRoofPeak + Ps[0].up;                        // roof peak to top of plug (same for all)
+  const peakMin = Math.min(...Ps.map(P => P.yRoofPeak)), down = Math.max(...Ps.map(P => P.down)), hw = Math.max(...Ps.map(P => P.halfW));
+  const s = Math.min((h - 60) / (above - peakMin + down), (w / n * 0.9) / (2 * hw));
+  const Y0 = 30 + above * s;
+  Es.forEach((E, i) => {
+    const P = Ps[i], ox = w * (i + 0.5) / n, oy = Y0 - P.yRoofPeak * s;
+    EngineArt.drawSingle(ctx, s, P, state(E, th), ox, oy);
+    text(ctx, E.title, ox, 20, { align: 'center', bold: true, font: '"Chakra Petch", sans-serif', size: 15, color: i ? '#6be08b' : '#ff9f1c' });
+    text(ctx, E.sub, ox, h - 12, { align: 'center', color: '#9aa1ab' });
+    // Vc marker
+    const X = mm => ox + mm * s, Y = mm => oy + mm * s;
+    arrowLine(ctx, X(P.B / 2 + P.wallT + 0.12 * P.B), Y(P.yRoofPeak), X(P.B / 2 + P.wallT + 0.12 * P.B), Y(P.yDeck), '#f39bbd');
+    text(ctx, `Vc ${E.Vc_cc.toFixed(0)} cm³`, X(P.B / 2 + P.wallT + 0.16 * P.B), Y((P.yRoofPeak + P.yDeck) / 2) + 4, { color: '#f39bbd' });
+    // eccentric control shaft of the VCR mechanism
+    if (E.ecc != null) {
+      const ex = X(-(P.crankR + 0.05 * P.B)), ey = Y(0.1 * P.B), r = 0.12 * P.B * s;
+      ctx.fillStyle = '#3b4048'; ctx.beginPath(); ctx.arc(ex, ey, r * 1.6, 0, 6.3); ctx.fill();
+      const ea = E.ecc * Math.PI / 180;
+      ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(ex + 0.6 * r * Math.cos(ea), ey + 0.6 * r * Math.sin(ea), r * 0.8, 0, 6.3); ctx.fill();
+      text(ctx, 'control shaft', ex, ey + r * 2.4, { align: 'center', color: '#ffd23f', size: 11 });
+    }
+  });
+  $('info').textContent = `${strokeOf(th)} · same bore and stroke, only the clearance volume changes`;
+}
+
+function drawMech(ctx, w, h, th) {
+  const E = D.engine, n = 3, B = E.B, a = E.S / 2, L = E.L;
+  const P = EngineArt.dims(E.B, E.S, E.L, E.hc);
+  const colW = w / n;
+  // 1) slider crank
+  {
+    const s = Math.min((h - 70) / (P.up + P.down), colW * 0.9 / (2 * P.halfW)), ox = colW * 0.5, oy = 40 + P.up * s;
+    EngineArt.drawSingle(ctx, s, P, state(E, th), ox, oy);
+    text(ctx, 'SLIDER-CRANK', ox, 20, { align: 'center', bold: true, font: '"Chakra Petch", sans-serif', size: 15, color: '#ff9f1c' });
+    const beta = Math.asin(a * Math.sin(th * Math.PI / 180) / L) * 180 / Math.PI;
+    text(ctx, `rod angle β = ${beta.toFixed(1)}°  → side thrust`, ox, h - 12, { align: 'center', color: '#9aa1ab' });
+  }
+  // 2) scotch yoke (drawn schematic + real piston)
+  {
+    const ox = colW * 1.5, s = Math.min((h - 90) / (3.6 * B + 2 * a), colW * 0.8 / (2 * (B / 2 + 0.3 * B + a)));
+    const t = th * Math.PI / 180, x = a * (1 - Math.cos(t));
+    const oy = h - 70 - 1.3 * a * s;
+    const yCrown = -(a + 1.6 * B) + x;
+    // cylinder
+    ctx.fillStyle = EngineArt.COL.cut; ctx.fillRect(ox - (B / 2 + 0.18 * B) * s, oy + (-(a + 1.9 * B)) * s, 0.18 * B * s, 1.5 * B * s);
+    ctx.fillRect(ox + (B / 2) * s, oy + (-(a + 1.9 * B)) * s, 0.18 * B * s, 1.5 * B * s);
+    ctx.fillStyle = '#3b4048'; ctx.fillRect(ox - (B / 2 + 0.18 * B) * s, oy + (-(a + 2.05 * B)) * s, (B + 0.36 * B) * s, 0.15 * B * s);
+    ctx.fillStyle = EngineArt.tempColor(th > -10 && th < 120 ? 2000 : 600, 0.8);
+    ctx.fillRect(ox - B / 2 * s, oy + (-(a + 1.9 * B)) * s, B * s, (yCrown + a + 1.9 * B) * s);
+    ctx.save(); ctx.translate(ox, oy);
+    EngineArt.drawPiston(ctx, s, { B, pinOff: 0.36 * B, skirtBelowPin: 0.3 * B }, yCrown, true);
+    // straight rod down to the yoke
+    const yYoke = yCrown + 0.66 * B + 0.55 * B;
+    ctx.fillStyle = '#8b94a1'; ctx.fillRect(-0.07 * B * s, (yCrown + 0.5 * B) * s, 0.14 * B * s, (yYoke - yCrown - 0.5 * B) * s);
+    // yoke frame with slot
+    const yw = 2 * a + 0.5 * B;
+    ctx.fillStyle = '#6c7480'; ctx.fillRect(-yw / 2 * s, yYoke * s, yw * s, 0.32 * B * s);
+    ctx.fillStyle = '#16181c'; ctx.fillRect(-(a + 0.12 * B) * s, (yYoke + 0.08 * B) * s, (2 * a + 0.24 * B) * s, 0.16 * B * s);
+    // crank + pin sliding in the slot
+    const cy = yYoke + 0.16 * B + a;   // crank centre
+    const px = a * Math.sin(t), py = cy - a * Math.cos(t);
+    ctx.fillStyle = '#3b4048'; ctx.beginPath(); ctx.arc(0, cy * s, (a + 0.1 * B) * s, 0, 6.3); ctx.fill();
+    ctx.strokeStyle = '#8c949f'; ctx.lineWidth = 0.1 * B * s; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, cy * s); ctx.lineTo(px * s, py * s); ctx.stroke();
+    ctx.fillStyle = '#c69b4a'; ctx.fillRect((px - 0.1 * B) * s, (yYoke + 0.08 * B) * s, 0.2 * B * s, 0.16 * B * s);
+    ctx.fillStyle = '#b8bfc9'; ctx.beginPath(); ctx.arc(px * s, (yYoke + 0.16 * B) * s, 0.06 * B * s, 0, 6.3); ctx.fill();
+    ctx.fillStyle = '#a7aeb8'; ctx.beginPath(); ctx.arc(0, cy * s, 0.08 * B * s, 0, 6.3); ctx.fill();
+    ctx.restore();
+    text(ctx, 'SCOTCH YOKE', ox, 20, { align: 'center', bold: true, font: '"Chakra Petch", sans-serif', size: 15, color: '#5cc8e8' });
+    text(ctx, 'x = a(1 − cos θ): pure harmonic, slot friction', ox, h - 12, { align: 'center', color: '#9aa1ab' });
+  }
+  // 3) opposed piston (horizontal)
+  {
+    const ox = colW * 2.5, lead = (D.lead || 12);
+    const len = 2 * (L + a + 0.7 * B) + 2 * a;
+    const s = Math.min(colW * 0.95 / (len + 0.6 * B), (h - 80) / (3.2 * B));
+    const oy = h * 0.5;
+    const d = lead / 2;
+    const x1 = xSlider(th + d, a, L), x2 = xSlider(th - d, a, L);
+    const halfGap = (E.hc_op || 3) / 2;
+    const cL = -(halfGap + x1 + 0.36 * B + L + 0), cR = (halfGap + x2 + 0.36 * B + L);
+    ctx.save(); ctx.translate(ox, oy);
+    // liner
+    const linerHalf = halfGap + a * 2 + 0.75 * B;
+    ctx.fillStyle = EngineArt.COL.cut;
+    ctx.fillRect(-linerHalf * s, -(B / 2 + 0.2 * B) * s, 2 * linerHalf * s, 0.2 * B * s);
+    ctx.fillRect(-linerHalf * s, (B / 2) * s, 2 * linerHalf * s, 0.2 * B * s);
+    // ports (intake left, exhaust right) uncovered near BDC
+    ctx.fillStyle = '#5cc8e8'; ctx.fillRect(-(halfGap + 2 * a + 0.05 * B) * s, -(B / 2 + 0.2 * B) * s, 0.18 * B * s, 0.2 * B * s);
+    ctx.fillRect(-(halfGap + 2 * a + 0.05 * B) * s, (B / 2) * s, 0.18 * B * s, 0.2 * B * s);
+    ctx.fillStyle = '#ff9f1c'; ctx.fillRect((halfGap + 2 * a - 0.13 * B) * s, -(B / 2 + 0.2 * B) * s, 0.18 * B * s, 0.2 * B * s);
+    ctx.fillRect((halfGap + 2 * a - 0.13 * B) * s, (B / 2) * s, 0.18 * B * s, 0.2 * B * s);
+    // gas between the crowns
+    const T = th > -10 && th < 120 ? 2200 - 8 * Math.max(th, 0) : (th < -180 ? 320 : 600);
+    ctx.fillStyle = EngineArt.tempColor(T, 0.85);
+    ctx.fillRect(-(halfGap + x1) * s, -B / 2 * s, (2 * halfGap + x1 + x2) * s, B * s);
+    if (th >= -6 && th < 2) { ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(0, -B / 2 * s + 6, 6, 0, 6.3); ctx.fill(); }
+    // pistons, rods and the two crankshafts (each drawn in a frame whose "up" points to the centre)
+    [[-1, x1, th + d], [1, x2, th - d]].forEach(([sg, x, tt]) => {
+      ctx.save(); ctx.rotate(-sg * Math.PI / 2);
+      const t = tt * Math.PI / 180;
+      const yCrown = halfGap + x, yPin = yCrown + 0.36 * B, crankC = halfGap + 0.36 * B + L + a;
+      const cpx = a * Math.sin(t), cpy = crankC - a * Math.cos(t);
+      ctx.fillStyle = '#2c3037'; ctx.beginPath(); ctx.arc(0, crankC * s, 1.3 * a * s, 0, 6.3); ctx.fill();
+      ctx.fillStyle = '#59606b'; ctx.beginPath(); ctx.arc(-cpx * 1.0 * s, (2 * crankC - cpy) * s, 0.6 * a * s, 0, 6.3); ctx.fill();
+      EngineArt.drawPiston(ctx, s, { B, pinOff: 0.36 * B, skirtBelowPin: 0.3 * B }, yCrown, true);
+      ctx.restore();
+      ctx.save(); ctx.rotate(-sg * Math.PI / 2);
+      ctx.strokeStyle = '#9aa3ae'; ctx.lineWidth = 0.13 * B * s; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(0, yPin * s); ctx.lineTo(cpx * s, cpy * s); ctx.stroke();
+      ctx.fillStyle = '#c69b4a'; ctx.beginPath(); ctx.arc(cpx * s, cpy * s, 0.09 * B * s, 0, 6.3); ctx.fill();
+      ctx.fillStyle = '#a7aeb8'; ctx.beginPath(); ctx.arc(0, crankC * s, 0.08 * B * s, 0, 6.3); ctx.fill();
+      ctx.fillStyle = '#d5d9df'; ctx.beginPath(); ctx.arc(0, yPin * s, 0.07 * B * s, 0, 6.3); ctx.fill();
+      ctx.restore();
+    });
+    ctx.restore();
+    text(ctx, 'OPPOSED PISTON', ox, 20, { align: 'center', bold: true, font: '"Chakra Petch", sans-serif', size: 15, color: '#6be08b' });
+    text(ctx, `no head · 2 cranks · exhaust crank leads ${lead}°`, ox, h - 12, { align: 'center', color: '#9aa1ab' });
+  }
+  $('info').textContent = `${strokeOf(th)} · θ = ${th.toFixed(0)}°`;
+}
+
+function drawFlame(ctx, w, h, th) {
+  const modes = D.modes, n = modes.length, B = D.B;
+  const colW = w / n;
+  modes.forEach((m, i) => {
+    const ox = colW * (i + 0.5);
+    const R = Math.min(colW * 0.38, h * 0.3);
+    const oy = 40 + R;
+    const xb = sampleArr(m.xb, th);
+    // bore circle (top view)
+    ctx.fillStyle = '#1d4466'; ctx.beginPath(); ctx.arc(ox, oy, R, 0, 6.3); ctx.fill();
+    ctx.strokeStyle = '#a8402a'; ctx.lineWidth = 10; ctx.beginPath(); ctx.arc(ox, oy, R + 5, 0, 6.3); ctx.stroke();
+    // valves (top view)
+    [[-0.38, -0.38, '#5cc8e8'], [-0.38, 0.38, '#5cc8e8'], [0.38, -0.38, '#ff9f1c'], [0.38, 0.38, '#ff9f1c']].forEach(([fx, fy, c]) => {
+      ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(ox + fx * R, oy + fy * R, 0.22 * R, 0, 6.3); ctx.stroke();
+    });
+    // burned area: union of circles, radius from the precomputed area table
+    if (xb > 0.001) {
+      const yb = Math.min(1, xb * m.expansion / (1 + xb * (m.expansion - 1)));
+      const tbl = m.radius_table, k = Math.min(tbl.length - 1, yb * (tbl.length - 1));
+      const r = (tbl[Math.floor(k)] * (1 - (k % 1)) + tbl[Math.min(tbl.length - 1, Math.ceil(k))] * (k % 1)) * R;
+      ctx.save(); ctx.beginPath(); ctx.arc(ox, oy, R, 0, 6.3); ctx.clip();
+      const centres = [[0, 0]];
+      for (let j = 0; j < m.jets; j++) { const a = 2 * Math.PI * j / m.jets; centres.push([0.45 * Math.cos(a), 0.45 * Math.sin(a)]); }
+      ctx.fillStyle = 'rgba(255,150,40,0.9)';
+      centres.forEach(([cx, cy]) => { ctx.beginPath(); ctx.arc(ox + cx * R, oy + cy * R, r, 0, 6.3); ctx.fill(); });
+      ctx.fillStyle = 'rgba(255,240,190,0.75)';
+      centres.forEach(([cx, cy]) => { ctx.beginPath(); ctx.arc(ox + cx * R, oy + cy * R, Math.max(r - 6, 0), 0, 6.3); ctx.fill(); });
+      if (m.jets && xb < 0.4) {
+        ctx.strokeStyle = 'rgba(255,255,200,0.95)'; ctx.lineWidth = 3;
+        centres.slice(1).forEach(([cx, cy]) => { ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + cx * R * 1.1, oy + cy * R * 1.1); ctx.stroke(); });
+      }
+      ctx.restore();
+    }
+    // plug / pre-chamber in the centre
+    ctx.fillStyle = m.jets ? '#8d96a3' : '#efeee8'; ctx.beginPath(); ctx.arc(ox, oy, m.jets ? 0.1 * R : 0.06 * R, 0, 6.3); ctx.fill();
+    if (th >= m.spark && th < m.spark + 6) { ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(ox, oy, 0.07 * R + 3, 0, 6.3); ctx.fill(); }
+    text(ctx, m.name.toUpperCase(), ox, 20, { align: 'center', bold: true, font: '"Chakra Petch", sans-serif', size: 13, color: m.color });
+    text(ctx, `burned ${(100 * xb).toFixed(0)} %`, ox, oy + R + 32, { align: 'center', size: 14, bold: true });
+    text(ctx, `spark ${(-m.spark).toFixed(0)}° BTDC · burn ${m.burn.toFixed(0)}° · front ${m.u_front.toFixed(0)} m/s`, ox, oy + R + 52, { align: 'center', color: '#9aa1ab' });
+    // x_b mini trace
+    const gx = ox - colW * 0.4, gw = colW * 0.8, gy = oy + R + 70, gh = h - gy - 16;
+    ctx.strokeStyle = '#2b2f36'; ctx.strokeRect(gx, gy, gw, gh);
+    ctx.strokeStyle = m.color; ctx.lineWidth = 2; ctx.beginPath();
+    for (let t = -60; t <= 90; t += 1) { const X = gx + (t + 60) / 150 * gw, Y = gy + gh - sampleArr(m.xb, t) * gh; t === -60 ? ctx.moveTo(X, Y) : ctx.lineTo(X, Y); }
+    ctx.stroke();
+    if (th >= -60 && th <= 90) { ctx.strokeStyle = '#ff4545'; ctx.beginPath(); ctx.moveTo(gx + (th + 60) / 150 * gw, gy); ctx.lineTo(gx + (th + 60) / 150 * gw, gy + gh); ctx.stroke(); }
+    text(ctx, 'x_b  −60° … +90°', gx + 4, gy + 12, { color: '#7d848f', size: 10 });
+  });
+  $('info').textContent = `${strokeOf(th)} · θ = ${th.toFixed(0)}° · top view of the combustion chamber`;
+}
+
+function drawHybrid(ctx, w, h, th) {
+  const H = D.hybrid, N = H.t.length;
+  const k = Math.min(N - 1, Math.max(0, Math.floor((th + 360) / 720 * N)));
+  const v = H.v[k], Pe = H.P_eng[k], Pm = H.P_mot[k], soc = H.soc[k], mode = H.mode[k], Pw = H.P_wheel[k];
+  // boxes
+  const bx = (x, y, bw, bh, title, val, col, on) => {
+    ctx.fillStyle = on ? 'rgba(255,255,255,0.06)' : '#111316'; ctx.strokeStyle = on ? col : '#3a3f48'; ctx.lineWidth = 2;
+    ctx.fillRect(x, y, bw, bh); ctx.strokeRect(x, y, bw, bh);
+    text(ctx, title, x + bw / 2, y + 22, { align: 'center', bold: true, font: '"Chakra Petch", sans-serif', size: 14, color: col });
+    text(ctx, val, x + bw / 2, y + 44, { align: 'center', size: 14 });
+  };
+  const flow = (x0, y0, x1, y1, P, col) => {
+    if (Math.abs(P) < 0.2) { ctx.strokeStyle = '#2b2f36'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); return; }
+    const wdt = Math.min(3 + Math.abs(P) / 3, 18);
+    ctx.strokeStyle = col; ctx.lineWidth = wdt; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    // moving dots show direction
+    const dir = P > 0 ? 1 : -1, n = 6, L = Math.hypot(x1 - x0, y1 - y0);
+    ctx.fillStyle = '#fff';
+    for (let i = 0; i < n; i++) {
+      let f = ((performance.now() / 900 + i / n) % 1); if (dir < 0) f = 1 - f;
+      ctx.beginPath(); ctx.arc(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, wdt * 0.28 + 1, 0, 6.3); ctx.fill();
+    }
+    text(ctx, `${Math.abs(P).toFixed(1)} kW`, (x0 + x1) / 2 + 8, (y0 + y1) / 2 - wdt, { color: col, size: 12, bold: true });
+  };
+  const W = w, Hh = h - 150;
+  const eng = [W * 0.05, Hh * 0.12, W * 0.2, 70], mot = [W * 0.4, Hh * 0.12, W * 0.2, 70], bat = [W * 0.4, Hh * 0.62, W * 0.2, 70], whl = [W * 0.75, Hh * 0.12, W * 0.2, 70];
+  flow(eng[0] + eng[2], eng[1] + 35, mot[0], mot[1] + 35, Pe, '#ff9f1c');
+  flow(mot[0] + mot[2], mot[1] + 35, whl[0], whl[1] + 35, Pw > 0 ? Pw / 0.92 : Pw, Pw >= 0 ? '#6be08b' : '#5cc8e8');
+  flow(bat[0] + bat[2] / 2, bat[1], mot[0] + mot[2] / 2, mot[1] + 70, Pm, Pm >= 0 ? '#f39bbd' : '#5cc8e8');
+  bx(...eng, 'OTTO ENGINE', Pe > 0 ? `${H.rpm[k].toFixed(0)} rpm` : 'OFF', '#ff9f1c', Pe > 0);
+  bx(...mot, 'MOTOR / GEN', Pm > 0.2 ? 'assist / drive' : Pm < -0.2 ? 'generating' : 'idle', '#f39bbd', Math.abs(Pm) > 0.2);
+  bx(...bat, 'BATTERY', `SOC ${(100 * soc).toFixed(0)} %`, '#5cc8e8', true);
+  bx(...whl, 'WHEELS', `${(v * 3.6).toFixed(0)} km/h`, '#6be08b', v > 0.3);
+  // SOC bar
+  ctx.fillStyle = '#5cc8e8'; ctx.fillRect(bat[0] + 10, bat[1] + 56, (bat[2] - 20) * soc, 8);
+  ctx.strokeStyle = '#3a3f48'; ctx.strokeRect(bat[0] + 10, bat[1] + 56, bat[2] - 20, 8);
+  text(ctx, `MODE: ${mode.toUpperCase()}`, W * 0.05, Hh * 0.75, { bold: true, font: '"Chakra Petch", sans-serif', size: 18, color: '#ffd23f' });
+  text(ctx, `t = ${H.t[k].toFixed(0)} s`, W * 0.05, Hh * 0.75 + 24, { color: '#9aa1ab' });
+  // speed trace
+  const gx = 10, gy = h - 140, gw = w - 20, gh = 120, vmax = Math.max(...H.v) * 1.1;
+  ctx.strokeStyle = '#2b2f36'; ctx.strokeRect(gx, gy, gw, gh);
+  ctx.strokeStyle = '#6be08b'; ctx.lineWidth = 1.5; ctx.beginPath();
+  H.v.forEach((vv, i) => { const X = gx + i / (N - 1) * gw, Y = gy + gh - vv / vmax * gh; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }); ctx.stroke();
+  ctx.strokeStyle = '#5cc8e8'; ctx.beginPath();
+  H.soc.forEach((sv, i) => { const X = gx + i / (N - 1) * gw, Y = gy + gh - sv * gh; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }); ctx.stroke();
+  ctx.strokeStyle = '#ff4545'; ctx.beginPath(); ctx.moveTo(gx + k / (N - 1) * gw, gy); ctx.lineTo(gx + k / (N - 1) * gw, gy + gh); ctx.stroke();
+  text(ctx, 'vehicle speed', gx + 6, gy + 14, { color: '#6be08b', size: 11 }); text(ctx, 'battery SOC', gx + 120, gy + 14, { color: '#5cc8e8', size: 11 });
+  $('info').textContent = `drive cycle playback · ${D.hybrid.cycle}`;
+}
+
+const MODES = { anatomy: drawAnatomy, vcr: drawVCR, mech: drawMech, flame: drawFlame, hybrid: drawHybrid };
+if (D.mode === 'hybrid') { $('theta').previousElementSibling.textContent = 'Time'; }
+function frame(ts) {
+  const dt = last === null ? 0 : Math.min((ts - last) / 1000, 0.1); last = ts;
+  if (playing) {
+    phase += dt * speed;
+    if (D.mode === 'flame') { if (phase > 120 || phase < -60) phase = -60; }
+    else if (phase >= 360) phase -= 720;
+    $('theta').value = Math.floor(phase);
+  }
+  $('thLbl').textContent = D.mode === 'hybrid' ? '' : `${phase.toFixed(0)}°`;
+  const [ctx, w, h] = fit(); ctx.clearRect(0, 0, w, h);
+  try { MODES[D.mode](ctx, w, h, phase); } catch (e) { text(ctx, 'draw error: ' + e.message, 10, 20, { color: '#ff4545' }); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

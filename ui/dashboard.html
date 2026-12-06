@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0d0e10; --panel: #111316; --line: #2b2f36; --text: #e9ebee; --dim: #7d848f;
+    --red: #ff4545; --orange: #ff9f1c; --blue: #5cc8e8; --pink: #f39bbd; --yellow: #ffd23f; --green: #6be08b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: 'Share Tech Mono', ui-monospace, monospace; }
+  .lbl { font-family: 'Chakra Petch', sans-serif; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; font-size: 12px; color: var(--text); text-align: center; padding-top: 6px; }
+  .dash { display: grid; grid-template-columns: 1fr 1fr 3.2fr 1fr 1fr; grid-auto-rows: auto; border: 1px solid var(--line); }
+  .cell { border: 1px solid var(--line); background: var(--panel); position: relative; min-width: 0; }
+  .header { grid-column: 1 / 3; display: flex; gap: 12px; align-items: stretch; padding: 10px 12px; }
+  .logo { font-family: 'Chakra Petch'; font-weight: 700; font-size: 44px; line-height: 1; border-right: 1px solid var(--line); padding-right: 12px; color: var(--orange); }
+  .title { font-family: 'Chakra Petch'; font-weight: 700; letter-spacing: .25em; font-size: 20px; }
+  .sub { color: var(--dim); font-size: 12px; letter-spacing: .15em; margin-top: 4px; }
+  .controls { grid-column: 3 / 4; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px; flex-wrap: wrap; }
+  .btn { font-family: 'Chakra Petch'; font-weight: 700; letter-spacing: .18em; font-size: 13px; background: #16191d; color: var(--text); border: 1px solid #3a3f48; padding: 8px 14px; cursor: pointer; }
+  .btn:hover { border-color: var(--orange); color: var(--orange); }
+  .btn.on { background: var(--orange); color: #111; border-color: var(--orange); }
+  select.btn { padding: 7px 8px; }
+  .status { grid-column: 4 / 6; padding: 10px 12px; display: flex; flex-direction: column; justify-content: center; }
+  .status .big { font-family: 'Chakra Petch'; font-weight: 700; letter-spacing: .25em; font-size: 18px; }
+  .gauge canvas { width: 100%; height: 150px; display: block; }
+  .engine { grid-column: 3 / 4; grid-row: 2 / 6; display: flex; flex-direction: column; }
+  #engineCanvas { width: 100%; height: 470px; display: block; }
+  .traces { display: grid; grid-template-columns: 1.25fr 1fr; border-top: 1px solid var(--line); flex: 1; }
+  .traces > div { border-right: 1px solid var(--line); }
+  #traceCanvas, #pvCanvas { width: 100%; height: 255px; display: block; }
+  .readout { padding: 4px 12px 10px; font-size: 13px; }
+  .row { display: flex; justify-content: space-between; border-bottom: 1px dashed #23272d; padding: 3px 0; }
+  .row span:first-child { color: var(--dim); letter-spacing: .08em; }
+  .lights { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px 12px 12px; }
+  .light { font-family: 'Chakra Petch'; font-weight: 700; font-size: 11px; letter-spacing: .15em; text-align: center; padding: 6px 2px; border: 1px solid #30343b; color: #4a4f57; }
+  .light.intake.on { color: #111; background: var(--blue); border-color: var(--blue); }
+  .light.comp.on { color: #111; background: var(--pink); border-color: var(--pink); }
+  .light.power.on { color: #111; background: var(--orange); border-color: var(--orange); }
+  .light.exhaust.on { color: #111; background: #b9b9b9; border-color: #b9b9b9; }
+  .light.spark.on { color: #111; background: var(--yellow); border-color: var(--yellow); }
+  .light.knock.on { color: #fff; background: var(--red); border-color: var(--red); }
+  .light.check.on { color: #111; background: var(--orange); border-color: var(--orange); }
+  .light.ok.on { color: #111; background: var(--green); border-color: var(--green); }
+  .span2 { grid-column: span 2; }
+  .cluster { grid-column: 1 / 3; padding-bottom: 8px; }
+  .lamps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px 12px 4px; }
+  .lamp { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px 4px; border: 1px solid #30343b; color: #3a3f47; font-family: 'Chakra Petch'; font-weight: 700; font-size: 9.5px; letter-spacing: .12em; }
+  .lamp svg { width: 26px; height: 26px; }
+  .lamp.warning { color: var(--orange); border-color: var(--orange); box-shadow: 0 0 10px rgba(255,159,28,.35) inset; }
+  .lamp.danger { color: var(--red); border-color: var(--red); box-shadow: 0 0 12px rgba(255,69,69,.45) inset; }
+  .lamp.blink { animation: blink 0.8s steps(2, start) infinite; }
+  .lamp.good { color: var(--green); border-color: var(--green); }
+  @keyframes blink { to { visibility: hidden; } }
+  .dtc { grid-column: 3 / 4; padding: 0 12px 8px; font-size: 12px; }
+  .dtc .row span:first-child { color: var(--orange); min-width: 78px; }
+  .dtc .row.danger span:first-child { color: var(--red); }
+  .dtc .row span:last-child { text-align: right; }
+  .stroke-name { font-family: 'Chakra Petch'; font-weight: 700; letter-spacing: .3em; font-size: 22px; text-align: center; padding: 8px 0 2px; }
+  @media (max-width: 900px) {
+    .dash { grid-template-columns: 1fr 1fr; }
+    .header, .controls, .status, .engine, .span2, .cluster, .dtc { grid-column: 1 / 3; grid-row: auto; }
+    #engineCanvas { height: 380px; }
+    .traces { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="dash" id="dash">
+  <div class="cell header">
+    <div class="logo">Ø</div>
+    <div>
+      <div class="title">OTTO BENCH</div>
+      <div class="sub">VIRTUAL ENGINE LAB // AME 310</div>
+      <div class="sub" id="engineLabel"></div>
+    </div>
+  </div>
+  <div class="cell controls">
+    <button class="btn" id="btnStart">▶ START</button>
+    <button class="btn" id="btnPause">❚❚ PAUSE</button>
+    <button class="btn" id="btnReset">↺ RESET</button>
+    <button class="btn" id="btnStep">+1° STEP</button>
+    <select class="btn" id="speedSel" title="Playback speed">
+      <option value="0.125">SLOW-MO · 8 s / CYCLE</option>
+      <option value="0.333" selected>3 s / CYCLE</option>
+      <option value="1">1 s / CYCLE</option>
+      <option value="4">0.25 s / CYCLE</option>
+      <option value="real">REAL TIME</option>
+    </select>
+  </div>
+  <div class="cell status">
+    <div class="sub">STATUS</div>
+    <div class="big" id="statusText">ENGINE OFF</div>
+    <div class="sub" id="simTime">t = 0.00 ms · cycle 0</div>
+  </div>
+
+  <!-- left gauges -->
+  <div class="cell gauge"><div class="lbl">Engine speed</div><canvas id="gRpm"></canvas></div>
+  <div class="cell gauge"><div class="lbl">Brake power</div><canvas id="gPow"></canvas></div>
+
+  <div class="cell engine">
+    <div class="lbl" id="engineTitle">Cylinder view</div>
+    <canvas id="engineCanvas"></canvas>
+    <div class="traces">
+      <div><div class="lbl">P · T · V vs time (cyl 1)</div><canvas id="traceCanvas"></canvas></div>
+      <div><div class="lbl">P–V diagram <span id="pvMode" style="cursor:pointer;color:var(--orange)">[LIN]</span></div><canvas id="pvCanvas"></canvas></div>
+    </div>
+  </div>
+
+  <!-- right gauges -->
+  <div class="cell gauge"><div class="lbl">Cyl. pressure</div><canvas id="gP"></canvas></div>
+  <div class="cell gauge"><div class="lbl">Gas temp.</div><canvas id="gT"></canvas></div>
+
+  <div class="cell gauge"><div class="lbl">Brake torque</div><canvas id="gTq"></canvas></div>
+  <div class="cell gauge"><div class="lbl">Manifold press.</div><canvas id="gMap"></canvas></div>
+  <div class="cell gauge"><div class="lbl">Crank torque</div><canvas id="gTqi"></canvas></div>
+  <div class="cell gauge"><div class="lbl">Volume</div><canvas id="gV"></canvas></div>
+
+  <div class="cell gauge"><div class="lbl">Thermal eff.</div><canvas id="gEta"></canvas></div>
+  <div class="cell gauge"><div class="lbl">IMEP</div><canvas id="gImep"></canvas></div>
+
+  <div class="cell span2">
+    <div class="stroke-name" id="strokeName">INTAKE</div>
+    <div class="lights">
+      <div class="light intake" id="lIntake">INTAKE</div>
+      <div class="light comp" id="lComp">COMPRESS</div>
+      <div class="light power" id="lPower">POWER</div>
+      <div class="light exhaust" id="lExhaust">EXHAUST</div>
+      <div class="light spark" id="lSpark">SPARK</div>
+      <div class="light knock" id="lKnock">KNOCK</div>
+    </div>
+  </div>
+
+  <div class="cell span2" style="grid-column: 1 / 3;">
+    <div class="lbl">Live state · cylinder 1</div>
+    <div class="readout" id="readoutL"></div>
+  </div>
+  <div class="cell span2" style="grid-column: 4 / 6;">
+    <div class="lbl">Energy this cycle · cyl 1</div>
+    <div class="readout" id="readoutR"></div>
+  </div>
+
+  <div class="cell cluster">
+    <div class="lbl">Warning lights</div>
+    <div class="lamps" id="lamps"></div>
+  </div>
+  <div class="cell dtc">
+    <div class="lbl">Diagnostics · fault codes</div>
+    <div class="readout" id="dtcList" style="padding:4px 0 0"></div>
+  </div>
+  <div class="cell gauge"><div class="lbl">Coolant temp.</div><canvas id="gCool"></canvas></div>
+  <div class="cell gauge"><div class="lbl">Rod load</div><canvas id="gRod"></canvas></div>
+</div>
+
+<script>
+/*__ENGINE_ART__*/
+</script>
+<script>
+const D = __DATA__;
+const A = D.arrays, M = D.meta, R = D.ranges, AV = D.avg;
+const N = A.theta.length;               // 721 points, 1 degree apart, -360..360
+const $ = id => document.getElementById(id);
+
+// ---------------------------------------------------------------- state
+let playing = false, phase = -360, cycles = 0, lastTs = null, spool = 0, pvLog = false;
+let speedSel = $('speedSel');
+
+function idxOf(th) { // theta (-360..360) -> fractional index
+  return Math.min(Math.max(th + 360, 0), N - 1);
+}
+function sample(arr, th) {
+  const f = idxOf(th), i = Math.floor(f), j = Math.min(i + 1, N - 1), w = f - i;
+  return arr[i] * (1 - w) + arr[j] * w;
+}
+function wrap(th) { let t = (th + 360) % 720; if (t < 0) t += 720; return t - 360; }
+function strokeOf(th) {
+  if (th < -180) return 'INTAKE'; if (th < 0) return 'COMPRESSION'; if (th < 180) return 'POWER'; return 'EXHAUST';
+}
+
+// ---------------------------------------------------------------- canvas helpers
+function fit(c) {
+  const dpr = window.devicePixelRatio || 1, r = c.getBoundingClientRect();
+  const w = Math.max(10, Math.round(r.width)), h = Math.max(10, Math.round(r.height));
+  if (c.width !== w * dpr || c.height !== h * dpr) { c.width = w * dpr; c.height = h * dpr; }
+  const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return [ctx, w, h];
+}
+
+function drawGauge(id, value, o) {
+  const [ctx, w, h] = fit($(id));
+  ctx.clearRect(0, 0, w, h);
+  const cx = w / 2, cy = h * 0.56, r = Math.min(w * 0.40, h * 0.46);
+  const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25;
+  const frac = v => Math.min(Math.max((v - o.min) / (o.max - o.min), 0), 1);
+  const ang = v => a0 + (a1 - a0) * frac(v);
+  // colored zones
+  (o.zones || []).forEach(([z0, z1, col]) => {
+    ctx.beginPath(); ctx.strokeStyle = col; ctx.lineWidth = 3;
+    ctx.arc(cx, cy, r, ang(z0), ang(z1)); ctx.stroke();
+  });
+  // ticks
+  const nMaj = o.major || 10, nMin = 5;
+  for (let i = 0; i <= nMaj * nMin; i++) {
+    const a = a0 + (a1 - a0) * i / (nMaj * nMin), major = i % nMin === 0;
+    const r1 = r - (major ? 11 : 6), r2 = r - 1;
+    ctx.beginPath(); ctx.strokeStyle = major ? '#e9ebee' : '#9aa1ab'; ctx.lineWidth = major ? 2 : 1;
+    ctx.moveTo(cx + r1 * Math.cos(a), cy + r1 * Math.sin(a));
+    ctx.lineTo(cx + r2 * Math.cos(a), cy + r2 * Math.sin(a)); ctx.stroke();
+  }
+  // needle
+  const a = ang(value);
+  ctx.beginPath(); ctx.strokeStyle = '#ff4545'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  ctx.moveTo(cx - 0.12 * r * Math.cos(a), cy - 0.12 * r * Math.sin(a));
+  ctx.lineTo(cx + (r - 14) * Math.cos(a), cy + (r - 14) * Math.sin(a)); ctx.stroke();
+  // value text
+  ctx.fillStyle = '#e9ebee'; ctx.font = 'bold 15px "Share Tech Mono", monospace'; ctx.textAlign = 'center';
+  ctx.fillText(o.fmt(value), cx, cy + r * 0.78);
+  ctx.fillStyle = '#7d848f'; ctx.font = '10px "Share Tech Mono", monospace';
+  ctx.fillText(o.min.toFixed(o.dp || 0), cx + r * Math.cos(a0) + 8, cy + r * Math.sin(a0) + 14);
+  ctx.fillText(o.max.toFixed(o.dp || 0), cx + r * Math.cos(a1) - 8, cy + r * Math.sin(a1) + 14);
+}
+
+function tempColor(T, alpha) { // 300 K blue -> 3000 K yellow-white
+  const f = Math.min(Math.max((T - 280) / 2600, 0), 1);
+  const stops = [[30, 70, 140], [120, 60, 170], [235, 90, 40], [255, 160, 30], [255, 240, 190]];
+  const p = f * (stops.length - 1), i = Math.floor(p), w = p - i, j = Math.min(i + 1, stops.length - 1);
+  const c = stops[i].map((v, k) => Math.round(v * (1 - w) + stops[j][k] * w));
+  return `rgba(${c[0]},${c[1]},${c[2]},${alpha})`;
+}
+
+// ---------------------------------------------------------------- engine drawing
+function drawEngine() {
+  const [ctx, w, h] = fit($('engineCanvas'));
+  ctx.clearRect(0, 0, w, h);
+  const P = EngineArt.dims(M.bore_mm, M.stroke_mm, M.rod_mm, M.clearance_mm);
+  // bounding box of one group (cylinders sharing a crank throw), in mm, crank at origin
+  const groups = [];
+  M.groups.forEach((g, k) => { (groups[g] = groups[g] || []).push(k); });
+  let minX = -P.crankR - 0.3 * P.B, maxX = P.crankR + 0.3 * P.B, minY = -P.crankR, maxY = P.down;
+  groups[0].forEach(k => {
+    const b = M.banks[k] * Math.PI / 180, c = Math.cos(b), sn = Math.sin(b);
+    [[-P.halfW, 0], [P.halfW, 0], [-P.halfW, -P.up], [P.halfW, -P.up]].forEach(([x, y]) => {
+      const X = x * c - y * sn, Y = x * sn + y * c;
+      minX = Math.min(minX, X); maxX = Math.max(maxX, X); minY = Math.min(minY, Y); maxY = Math.max(maxY, Y);
+    });
+  });
+  const nG = groups.length, gap = 0.05 * P.B, gw = maxX - minX, gh = maxY - minY;
+  // arrange the throws in the grid (rows x cols) that draws them biggest
+  let s = 0, rowsN = 1, colsN = nG;
+  for (let r = 1; r <= nG; r++) {
+    const c = Math.ceil(nG / r);
+    const sc = Math.min((h - 16 * r - 4) / (r * gh), (w - 12) / (c * gw + (c - 1) * gap));
+    if (sc > s * 1.05) { s = sc; rowsN = r; colsN = c; }
+  }
+  const x0 = w / 2 - (colsN * gw + (colsN - 1) * gap) * s / 2;
+  const rowH = (h - 4) / rowsN;
+  const knockNow = M.knock && playing;
+  const firing = !cranking;
+  const lod = P.B * s > 55;
+  const vee = M.banks.some(b => Math.abs(b) > 1);
+  groups.forEach((cyls, gi) => {
+    const row = Math.floor(gi / colsN), col = gi % colsN;
+    const cx = x0 + (col * (gw + gap) - minX) * s, cy = row * rowH + 4 + (-minY) * s;
+    let jitter = 0;
+    cyls.forEach(k => {
+      const th = wrap(phase - M.offsets[k]);
+      if (knockNow && th > M.knock_onset - 2 && th < M.knock_onset + 25) jitter = (Math.random() - 0.5) * 3;
+    });
+    ctx.save(); ctx.translate(cx + jitter, cy);
+    EngineArt.drawCrankcase(ctx, s, P, { lod, phase, vee });
+    const states = cyls.map(k => cylState(k, firing, knockNow, lod));
+    states.forEach(st => EngineArt.drawCylinder(ctx, s, P, st));
+    EngineArt.drawCrank(ctx, s, P, (states[0].th + M.banks[cyls[0]]) * Math.PI / 180, lod);
+    states.forEach(st => EngineArt.drawRod(ctx, s, P, st));
+    ctx.restore();
+    // label
+    const th1 = states[0].th;
+    ctx.fillStyle = '#7d848f'; ctx.font = '11px "Share Tech Mono", monospace'; ctx.textAlign = 'center';
+    const names = cyls.map(k => k + 1).join('/');
+    const label = colsN > 3 ? `${names}` : (cyls.length > 1 ? `CYL ${names}` : `CYL ${names} · ${nG > 2 ? strokeOf(th1).slice(0, 4) : strokeOf(th1)}${nG === 1 ? ' · ' + th1.toFixed(0) + '°' : ''}`);
+    ctx.fillText(label, cx, (row + 1) * rowH - 2);
+  });
+  if (dead && M.state === 'blown') {
+    ctx.fillStyle = 'rgba(255,69,69,0.12)'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(13,14,16,0.8)'; ctx.fillRect(w / 2 - 150, h / 2 - 22, 300, 40);
+    ctx.fillStyle = '#ff4545'; ctx.font = 'bold 20px "Chakra Petch", sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('ROD FAILURE · CYL 1', w / 2, h / 2 + 6);
+  }
+  if (dead && M.state === 'overheat') {
+    for (let i = 0; i < 18; i++) { // steam
+      ctx.fillStyle = `rgba(230,235,240,${0.08 + 0.08 * Math.random()})`;
+      ctx.beginPath(); ctx.arc(w * (0.2 + 0.6 * Math.random()), h * 0.3 * Math.random() + 10, 10 + 20 * Math.random(), 0, 2 * Math.PI); ctx.fill();
+    }
+  }
+}
+
+function pistonState(k) {
+  const th = wrap(phase - M.offsets[k]);
+  return { th, x: sample(A.x_mm, th) };
+}
+
+function cylState(k, firing, knockNow, lod) {
+  const { th, x } = pistonState(k);
+  const T = firing ? sample(A.T, th) : Math.min(sample(A.T, Math.min(th, -1)), 700);
+  const xb = firing && !M.ideal ? sample(A.xb, th) : (firing && M.ideal && th >= 0 && th < 25 ? 0.5 : 0);
+  const sparkOn = !M.ideal ? (th >= M.spark_deg && th < M.spark_deg + 10) : (th >= -2 && th < 6);
+  return {
+    th, x, T, xb, bank: M.banks[k], lod, flow: playing || cranking || spool > 0,
+    stroke: strokeOf(th), spark: sparkOn && !dead && (playing || cranking || spool > 0), sparkSmall: cranking,
+    knockNow: knockNow && th > M.knock_onset - 2 && th < M.knock_onset + 25,
+    broken: dead && M.state === 'blown' && k === 0, coolantHot: M.coolant > 110,
+  };
+}
+
+// ---------------------------------------------------------------- traces
+function drawTraces(th) {
+  const [ctx, w, h] = fit($('traceCanvas'));
+  ctx.clearRect(0, 0, w, h);
+  const series = [
+    ['P', A.p, R.p_max, 'bar', '#f39bbd', 1], ['T', A.T, R.T_max, 'K', '#ff9f1c', 0], ['V', A.V, R.V_max, 'cc', '#5cc8e8', 0]];
+  const padL = 46, padR = 8, stripH = (h - 18) / 3;
+  const iNow = Math.round(idxOf(th));
+  series.forEach(([name, arr, vmax, unit, col, dp], k) => {
+    const y0 = 4 + k * stripH, y1 = y0 + stripH - 6;
+    ctx.strokeStyle = '#23272d'; ctx.lineWidth = 1; ctx.strokeRect(padL, y0, w - padL - padR, y1 - y0);
+    const X = i => padL + (w - padL - padR) * i / (N - 1);
+    const Y = v => y1 - (y1 - y0) * Math.min(v / vmax, 1);
+    ctx.globalAlpha = 0.25; ctx.strokeStyle = col; ctx.beginPath();
+    for (let i = 0; i < N; i++) { i ? ctx.lineTo(X(i), Y(arr[i])) : ctx.moveTo(X(i), Y(arr[i])); } ctx.stroke();
+    ctx.globalAlpha = 1; ctx.lineWidth = 2; ctx.beginPath();
+    for (let i = 0; i <= iNow; i++) { i ? ctx.lineTo(X(i), Y(arr[i])) : ctx.moveTo(X(i), Y(arr[i])); } ctx.stroke();
+    ctx.fillStyle = col; ctx.font = 'bold 12px "Share Tech Mono", monospace'; ctx.textAlign = 'left';
+    ctx.fillText(name, 6, y0 + 13);
+    ctx.fillStyle = '#7d848f'; ctx.font = '10px "Share Tech Mono", monospace';
+    ctx.fillText(unit, 6, y0 + 25); ctx.fillText(vmax.toFixed(0), padL - 40, y0 + 37);
+    ctx.fillStyle = '#e9ebee'; ctx.textAlign = 'right'; ctx.font = '12px "Share Tech Mono", monospace';
+    ctx.fillText(sample(arr, th).toFixed(dp), w - padR - 4, y0 + 14);
+  });
+  const xc = padL + (w - padL - padR) * idxOf(th) / (N - 1);
+  ctx.strokeStyle = '#ff4545'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(xc, 2); ctx.lineTo(xc, h - 16); ctx.stroke();
+  ctx.fillStyle = '#7d848f'; ctx.textAlign = 'center'; ctx.font = '10px "Share Tech Mono", monospace';
+  [0, 0.25, 0.5, 0.75, 1].forEach(f => ctx.fillText((f * M.cycle_ms).toFixed(1) + (f === 1 ? ' ms' : ''), padL + (w - padL - padR) * f, h - 3));
+}
+
+function drawPV(th) {
+  const [ctx, w, h] = fit($('pvCanvas'));
+  ctx.clearRect(0, 0, w, h);
+  const padL = 40, padB = 22, padT = 6, padR = 10;
+  const vmin = pvLog ? Math.log(R.V_min * 0.9) : 0, vmax = pvLog ? Math.log(R.V_max) : R.V_max;
+  const pmin = pvLog ? Math.log(0.2) : 0, pmax = pvLog ? Math.log(R.p_max) : R.p_max;
+  const X = v => padL + (w - padL - padR) * ((pvLog ? Math.log(v) : v) - vmin) / (vmax - vmin);
+  const Y = p => h - padB - (h - padB - padT) * ((pvLog ? Math.log(Math.max(p, 0.2)) : p) - pmin) / (pmax - pmin);
+  ctx.strokeStyle = '#2b2f36'; ctx.strokeRect(padL, padT, w - padL - padR, h - padB - padT);
+  ctx.globalAlpha = 0.3; ctx.strokeStyle = '#f39bbd'; ctx.lineWidth = 1.5; ctx.beginPath();
+  for (let i = 0; i < N; i++) { i ? ctx.lineTo(X(A.V[i]), Y(A.p[i])) : ctx.moveTo(X(A.V[i]), Y(A.p[i])); } ctx.stroke();
+  ctx.globalAlpha = 1;
+  const iNow = Math.round(idxOf(th));
+  ctx.lineWidth = 2.2;
+  for (let i = 1; i <= iNow; i++) {
+    const t = A.theta[i]; ctx.strokeStyle = t < -180 ? '#5cc8e8' : t < 0 ? '#f39bbd' : t < 180 ? '#ff9f1c' : '#b9b9b9';
+    ctx.beginPath(); ctx.moveTo(X(A.V[i - 1]), Y(A.p[i - 1])); ctx.lineTo(X(A.V[i]), Y(A.p[i])); ctx.stroke();
+  }
+  ctx.fillStyle = '#ff4545'; ctx.beginPath(); ctx.arc(X(sample(A.V, th)), Y(sample(A.p, th)), 5, 0, 2 * Math.PI); ctx.fill();
+  ctx.fillStyle = '#7d848f'; ctx.font = '10px "Share Tech Mono", monospace'; ctx.textAlign = 'center';
+  ctx.fillText('V [cc]', (w + padL) / 2, h - 4);
+  ctx.fillText(R.V_max.toFixed(0), w - padR - 10, h - padB + 11); ctx.fillText(pvLog ? R.V_min.toFixed(0) : '0', padL + 6, h - padB + 11);
+  ctx.save(); ctx.translate(11, (h - padB) / 2); ctx.rotate(-Math.PI / 2); ctx.fillText('P [bar]', 0, 0); ctx.restore();
+  ctx.textAlign = 'right'; ctx.fillText(R.p_max.toFixed(0), padL - 4, padT + 9);
+}
+
+// ---------------------------------------------------------------- readouts
+function rows(list) { return list.map(([k, v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join(''); }
+function updateReadouts(th) {
+  const closed = th >= -180 && th <= 180;
+  $('readoutL').innerHTML = rows([
+    ['CRANK ANGLE', `${th.toFixed(1)}°  (${th < 0 ? 'BTDC' : 'ATDC'} fire)`],
+    ['PISTON FROM TDC', `${sample(A.x_mm, th).toFixed(1)} mm`],
+    ['PRESSURE', `${sample(A.p, th).toFixed(2)} bar`],
+    ['TEMPERATURE', `${sample(A.T, th).toFixed(0)} K`],
+    ['VOLUME', `${sample(A.V, th).toFixed(1)} cc`],
+    ['GAS MASS', `${sample(A.m, th).toFixed(1)} mg ${closed ? '(closed)' : '(valve open)'}`],
+    ['MASS BURNED', `${(100 * sample(A.xb, th)).toFixed(0)} %`],
+  ]);
+  $('readoutR').innerHTML = rows([
+    ['INTERNAL ENERGY U', `${sample(A.U, th).toFixed(0)} J`],
+    ['FUEL HEAT IN  Q_comb', `${sample(A.Qc, th).toFixed(0)} J`],
+    ['WALL HEAT LOSS Q_wall', `${sample(A.Qw, th).toFixed(0)} J`],
+    ['BOUNDARY WORK W_b', `${sample(A.W, th).toFixed(0)} J`],
+    ['NET WORK / CYCLE', `${AV.W_net.toFixed(0)} J`],
+    ['FUEL / CYCLE', `${AV.m_fuel_mg.toFixed(2)} mg`],
+    ['ΔU − (Q − W) closed', `${AV.residual.toExponential(1)} J`],
+  ]);
+  const st = strokeOf(th);
+  $('strokeName').textContent = st;
+  $('lIntake').classList.toggle('on', st === 'INTAKE');
+  $('lComp').classList.toggle('on', st === 'COMPRESSION');
+  $('lPower').classList.toggle('on', st === 'POWER');
+  $('lExhaust').classList.toggle('on', st === 'EXHAUST');
+  const sparkOn = !M.ideal ? (th >= M.spark_deg && th < M.spark_deg + 10) : (th >= -2 && th < 6);
+  $('lSpark').classList.toggle('on', sparkOn);
+  $('lKnock').classList.toggle('on', M.knock && th > M.knock_onset - 2 && th < M.knock_onset + 25);
+}
+
+// ---------------------------------------------------------------- gauges
+function drawGauges(th) {
+  const sp = spool;
+  const rz = [[M.redline * 0.85, M.redline, '#ff9f1c'], [M.redline, R.rpm_max, '#ff4545']];
+  drawGauge('gRpm', cranking ? 200 + 15 * Math.sin(phase / 30) : M.rpm * sp, { min: 0, max: R.rpm_max, zones: rz, major: 10, fmt: v => `${v.toFixed(0)} RPM` });
+  drawGauge('gPow', AV.power_kW * sp, { min: 0, max: R.power, zones: [[0, R.power, '#2b2f36']], fmt: v => `${v.toFixed(1)} kW · ${(v * 1.341).toFixed(0)} HP` });
+  drawGauge('gTq', AV.torque * sp, { min: 0, max: R.torque, zones: [[0, R.torque, '#2b2f36']], fmt: v => `${v.toFixed(1)} N·m` });
+  drawGauge('gMap', AV.map_kpa, { min: 0, max: R.map, zones: [[101.3, R.map, '#5cc8e8']], fmt: v => `${v.toFixed(0)} kPa` });
+  drawGauge('gEta', 100 * AV.eta_b * sp, { min: 0, max: 60, zones: [[0, 100 * AV.eta_otto, '#6be08b']], major: 6, fmt: v => `${v.toFixed(1)} %` });
+  drawGauge('gImep', AV.imep * sp, { min: 0, max: R.imep, zones: [[0, R.imep, '#2b2f36']], fmt: v => `${v.toFixed(1)} bar` });
+  drawGauge('gP', sample(A.p, th), { min: 0, max: R.p_max, zones: [[R.p_max * 0.85, R.p_max, '#ff4545']], fmt: v => `${v.toFixed(1)} bar` });
+  drawGauge('gT', sample(A.T, th), { min: 0, max: R.T_max, zones: [[0, 600, '#5cc8e8'], [2200, R.T_max, '#ff9f1c']], fmt: v => `${v.toFixed(0)} K` });
+  drawGauge('gTqi', playing || phase !== -360 ? sample(A.tq, th) : 0, { min: -R.tq_abs, max: R.tq_abs, zones: [[-R.tq_abs, 0, '#5cc8e8'], [0, R.tq_abs, '#ff9f1c']], fmt: v => `${v.toFixed(0)} N·m` });
+  drawGauge('gCool', coolNow(), { min: 40, max: 140, zones: [[40, 70, '#5cc8e8'], [108, 118, '#ff9f1c'], [118, 140, '#ff4545']], fmt: v => `${v.toFixed(0)} °C` });
+  drawGauge('gRod', dead && M.state === 'blown' ? M.rod_load : M.rod_load * sp, { min: 0, max: 120, zones: [[80, 100, '#ff9f1c'], [100, 120, '#ff4545']], major: 6, fmt: v => `${v.toFixed(0)} %` });
+  drawGauge('gV', sample(A.V, th), { min: 0, max: R.V_max, zones: [[0, R.V_min, '#ff9f1c']], fmt: v => `${v.toFixed(0)} cc` });
+}
+
+
+// ---------------------------------------------------------------- warning lamps
+const ICONS = {
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 10h2V8h3V6h5v2h3l2 2h1v-2h1v8h-1v-2h-1l-2 3H9l-3-3H4z"/><path d="M2 10v5M2 12.5h2"/></svg>',
+  temp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v11"/><circle cx="12" cy="16.5" r="2.6"/><path d="M12 6h3M12 9h3M12 12h3"/><path d="M3 21c1.5-1 3-1 4.5 0s3 1 4.5 0 3-1 4.5 0 3 1 4.5 0"/></svg>',
+  oil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 11h4l2-2h5l7-2-6 7H6l-3-3z"/><path d="M7 9V7h3"/><path d="M21 13c0 1.3-.8 2-1.5 2S18 14.3 18 13l1.5-2z"/></svg>',
+  batt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="7" width="18" height="12" rx="1"/><path d="M7 5v2M17 5v2M6 13h3M15 13h3M16.5 11.5v3"/></svg>',
+  knock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l2 6 6-3-3 6 5 2-6 2 2 6-6-3-4 5v-6l-6-1 5-4-3-5 6 1z"/></svg>',
+  rev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l5-6"/><path d="M17 8l2-1.5M7 8L5 6.5M12 6V4"/></svg>',
+  comp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="3" width="12" height="9" rx="1"/><path d="M6 6h12M12 12v9M9 18l3 3 3-3"/></svg>',
+  ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12l4 4 10-10"/></svg>',
+};
+const LAMP_NAMES = { check: 'CHECK ENG', temp: 'COOLANT', oil: 'OIL / ROD', batt: 'BATTERY', knock: 'KNOCK', rev: 'OVER-REV', comp: 'LOW COMP', ok: 'LIMITS OK' };
+function buildLamps() {
+  $('lamps').innerHTML = Object.keys(LAMP_NAMES).map(k => `<div class="lamp" id="lamp_${k}">${ICONS[k]}<span>${LAMP_NAMES[k]}</span></div>`).join('');
+}
+function updateLamps(th) {
+  const L = M.lamps, live = playing || cranking;
+  Object.keys(LAMP_NAMES).forEach(k => {
+    const el = $('lamp_' + k); let lvl = k === 'ok' ? '' : (L[k] || 'off');
+    if (k === 'knock') { // knock is heard only while the engine is firing
+      const now = M.knock && playing && th > M.knock_onset - 2 && th < M.knock_onset + 25;
+      lvl = now ? 'danger' : (M.knock ? 'warning' : 'off');
+    }
+    if (k === 'temp' && lvl !== 'off' && coolNow() < M.coolant * 0.98 && M.coolant > 100) lvl = coolNow() > 108 ? 'warning' : 'off';
+    el.className = 'lamp' + (lvl !== 'off' && lvl ? ' ' + lvl : '') + (lvl === 'danger' && live ? ' blink' : '');
+    if (k === 'ok') el.className = 'lamp' + (M.faults.length === 0 ? ' good' : '');
+  });
+}
+function buildDtc() {
+  if (!M.faults.length) { $('dtcList').innerHTML = rows([['NO CODES', 'all systems normal']]); return; }
+  $('dtcList').innerHTML = M.faults.slice(0, 7).map(f => `<div class="row ${f.level}"><span>${f.code}</span><span>${f.title}</span></div>`).join('');
+}
+
+// engine life: what the engine does after START, by diagnosed state
+let tRun = 0, cranking = false, dead = false, deadMsg = '', clickT = -1;
+function coolNow() { // coolant warms toward its steady value while running
+  const T0 = Math.min(M.T_amb, 60), Tss = M.coolant;
+  if (dead && M.state === 'overheat') return Math.max(Tss, 128);
+  return T0 + (Tss - T0) * (1 - Math.exp(-tRun / 5));
+}
+
+// ---------------------------------------------------------------- loop
+function render() {
+  const th = phase;
+  drawEngine(); drawTraces(th); drawPV(th); updateReadouts(th); drawGauges(th); updateLamps(th);
+  const tNow = cycles * M.cycle_ms + sample(A.t, th);
+  $('simTime').textContent = `t = ${tNow.toFixed(2)} ms · cycle ${cycles} · θ = ${th.toFixed(0)}°`;
+}
+
+function frame(ts) {
+  if (lastTs === null) lastTs = ts;
+  const dt = Math.min((ts - lastTs) / 1000, 0.1); lastTs = ts;
+  if (cranking) { // starter spins the engine slowly (~200 rpm) but it never fires
+    const v = Math.min(speedSel.value === 'real' ? 200 / 120 : parseFloat(speedSel.value), 200 / 120);
+    phase += dt * v * 720; while (phase >= 360) { phase -= 720; cycles += 1; }
+    tRun += dt;
+  }
+  if (playing) {
+    const v = speedSel.value === 'real' ? M.rpm / 120 : parseFloat(speedSel.value); // cycles per second
+    phase += dt * v * 720;
+    while (phase >= 360) { phase -= 720; cycles += 1; }
+    tRun += dt;
+    if (M.state === 'stall') {
+      spool = tRun < 0.8 ? Math.min(0.5, spool + dt / 1.2) : Math.max(0, spool - dt / 1.0);
+      if (tRun > 0.8 && spool <= 0) die('STALLED');
+    } else {
+      spool = Math.min(1, spool + dt / 1.2);
+    }
+    if (M.state === 'blown' && tRun > 2.2) die('THROWN ROD');
+    if (M.state === 'overheat' && coolNow() >= 127.5) die('HEAD GASKET BLOWN');
+  } else if (dead && spool > 0) {
+    spool = Math.max(0, spool - dt / 0.8);
+  }
+  render();
+  requestAnimationFrame(frame);
+}
+
+function die(msg) { playing = false; dead = true; deadMsg = msg; setStatus(); }
+
+function setStatus() {
+  let txt, col;
+  if (dead) { txt = deadMsg; col = '#ff4545'; }
+  else if (cranking) { txt = 'CRANKING · NO START'; col = '#ff9f1c'; }
+  else if (clickT >= 0) { txt = 'CLICK… NO CRANK'; col = '#ff4545'; }
+  else if (playing) { txt = 'RUNNING'; col = '#6be08b'; }
+  else { txt = phase === -360 && cycles === 0 ? 'ENGINE OFF' : 'PAUSED'; col = '#ff9f1c'; }
+  $('statusText').textContent = txt; $('statusText').style.color = col;
+  $('btnStart').classList.toggle('on', playing || cranking);
+}
+$('btnStart').onclick = () => {
+  if (dead) return;
+  if (M.state === 'no_crank') { clickT = 0; setStatus(); setTimeout(() => { clickT = -1; setStatus(); }, 1400); return; }
+  if (M.state === 'no_start') { cranking = true; setStatus(); return; }
+  playing = true; setStatus();
+};
+$('btnPause').onclick = () => { playing = false; cranking = false; setStatus(); };
+$('btnReset').onclick = () => { playing = false; cranking = false; dead = false; phase = -360; cycles = 0; spool = 0; tRun = 0; setStatus(); };
+$('btnStep').onclick = () => { if (dead || M.state === 'no_crank') return; playing = false; cranking = false; if (spool === 0 && M.state !== 'no_start') spool = 1; phase += 1; if (phase >= 360) { phase -= 720; cycles++; } setStatus(); };
+$('pvMode').onclick = () => { pvLog = !pvLog; $('pvMode').textContent = pvLog ? '[LOG]' : '[LIN]'; };
+
+$('engineLabel').textContent = M.label;
+$('engineTitle').textContent = M.n_cyl > 1 ? `${M.layout_name} · ${M.banks.some(b => b !== 0) ? 'front' : 'side'} view · firing order ${M.firing}` : 'Cutaway view · section through the cylinder';
+buildLamps(); buildDtc();
+if (M.autostart && M.state !== 'no_crank') { if (M.state === 'no_start') cranking = true; else playing = true; }
+setStatus();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
